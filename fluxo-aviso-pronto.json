@@ -1,0 +1,213 @@
+{
+  "name": "Casa da Tapioca - Aviso de Pedido Pronto",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "sch-1",
+      "name": "A Cada 1 Minuto",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "SEU_GOOGLE_SHEETS_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Pedidos",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "status",
+              "lookupValue": "pronto"
+            }
+          ]
+        },
+        "options": {
+          "returnAllMatches": "returnAllMatches"
+        }
+      },
+      "id": "gs-1",
+      "name": "Busca Pedidos Prontos",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        460,
+        300
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.notificado }}",
+              "rightValue": "nao",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "leftValue": "={{ $json.numero_cliente }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "filt-1",
+      "name": "Só Não Notificados",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.EVOLUTION_API_URL }}/message/sendText/casadatapioca",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"number\": \"{{ $json.numero_cliente }}\",\n  \"text\": \"🎉 {{ $json.nome }}, seu pedido *#{{ $json.numero_pedido }} tá prontinho!*\\n\\n{{ $json.tipo_entrega === 'entrega' ? '🛵 Já saiu pra entrega, chega em uns 15 minutinhos!' : '🏪 Pode vir buscar aqui na Casa da Tapioca!' }}\\n\\nObrigada pela preferência! 😊\"\n}",
+        "options": {}
+      },
+      "id": "http-1",
+      "name": "Avisa Cliente",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "SEU_GOOGLE_SHEETS_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Pedidos",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "numero_pedido"
+          ],
+          "value": {
+            "numero_pedido": "={{ $json.numero_pedido }}",
+            "notificado": "sim"
+          }
+        },
+        "options": {}
+      },
+      "id": "gs-2",
+      "name": "Marca Notificado",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1120,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "A Cada 1 Minuto": {
+      "main": [
+        [
+          {
+            "node": "Busca Pedidos Prontos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Busca Pedidos Prontos": {
+      "main": [
+        [
+          {
+            "node": "Só Não Notificados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Só Não Notificados": {
+      "main": [
+        [
+          {
+            "node": "Avisa Cliente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisa Cliente": {
+      "main": [
+        [
+          {
+            "node": "Marca Notificado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    "tapioca",
+    "aviso-pronto"
+  ]
+}

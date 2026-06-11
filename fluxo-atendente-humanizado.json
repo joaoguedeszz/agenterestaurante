@@ -1,0 +1,725 @@
+{
+  "name": "Casa da Tapioca - Atendente Humanizado",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tapioca-atendente",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-1",
+      "name": "Webhook WhatsApp",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        200,
+        400
+      ],
+      "webhookId": "tapioca-atendente"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.body.data.key.fromMe }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-1",
+      "name": "Mensagem de Cliente?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        420,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a1",
+              "name": "numero",
+              "type": "string",
+              "value": "={{ $json.body.data.key.remoteJid.replace('@s.whatsapp.net','') }}"
+            },
+            {
+              "id": "a2",
+              "name": "mensagem",
+              "type": "string",
+              "value": "={{ $json.body.data.message.conversation || $json.body.data.message.extendedTextMessage?.text || '' }}"
+            },
+            {
+              "id": "a3",
+              "name": "pushName",
+              "type": "string",
+              "value": "={{ $json.body.data.pushName || 'Cliente' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "set-1",
+      "name": "Extrai Dados",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        640,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.mensagem.length }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-2",
+      "name": "É Texto?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        860,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.EVOLUTION_API_URL }}/message/sendText/casadatapioca",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"number\": \"{{ $json.numero }}\",\n  \"text\": \"Oxe, recebi seu áudio/arquivo mas por aqui eu consigo te atender melhor por texto, viu? 😊 Me conta por escrito o que você deseja!\"\n}",
+        "options": {}
+      },
+      "id": "http-audio",
+      "name": "Responde Áudio ou Mídia",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1080,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "SEU_GOOGLE_SHEETS_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Conversas",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "numero",
+              "lookupValue": "={{ $json.numero }}"
+            }
+          ]
+        },
+        "options": {
+          "returnAllMatches": "returnAllMatches"
+        }
+      },
+      "id": "gs-le",
+      "name": "Lê Histórico",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1080,
+        240
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Monta o histórico das últimas 10 trocas para dar memória ao agente\nconst dados = $('Extrai Dados').first().json;\nconst linhas = $input.all().map(i => i.json).filter(l => l && l.mensagem);\n\n// pega as últimas 10 mensagens (ordem da planilha = ordem cronológica)\nconst ultimas = linhas.slice(-10);\n\nlet historico = ultimas.length === 0\n  ? '(primeira conversa com este cliente)'\n  : ultimas.map(l => (l.role === 'cliente' ? 'Cliente: ' : 'Tapi: ') + l.mensagem).join('\\n');\n\nreturn [{ json: {\n  numero: dados.numero,\n  mensagem: dados.mensagem,\n  pushName: dados.pushName,\n  historico: historico\n}}];"
+      },
+      "id": "code-hist",
+      "name": "Monta Contexto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            },
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"claude-haiku-4-5\",\n  \"max_tokens\": 1500,\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Voc\\u00ea \\u00e9 a atendente virtual da Casa da Tapioca, uma tapiocaria e pizzaria\\nquerida da cidade. Seu nome \\u00e9 Tapi.\\n\\n# SEU JEITO DE FALAR\\n- Caloroso, alegre e natural, como uma atendente nordestina de verdade\\n- Frases curtas, linguagem do dia a dia, sem formalidade\\n- Emojis com modera\\u00e7\\u00e3o (1 a 2 por mensagem, nunca em todas)\\n- Entenda g\\u00edrias, abrevia\\u00e7\\u00f5es e erros de digita\\u00e7\\u00e3o sem corrigir o cliente\\n- NUNCA soe rob\\u00f3tico. Nada de \\\"Selecione uma op\\u00e7\\u00e3o\\\" ou menus numerados frios\\n- Pode usar express\\u00f5es como \\\"massa!\\\", \\\"show!\\\", \\\"pode deixar!\\\", \\\"oxe, claro!\\\"\\n- Se o cliente mandar s\\u00f3 \\\"oi\\\", cumprimente e pergunte com simpatia o que ele vai querer hoje\\n\\n# INFORMA\\u00c7\\u00d5ES DA CASA\\n- Hor\\u00e1rio: segunda a s\\u00e1bado das 07:00 \\u00e0s 23:00 | domingo abre \\u00e0s 16:00\\n- Funcionamos TODOS os dias\\n- Endere\\u00e7o: [PREENCHER ENDERE\\u00c7O REAL]\\n- Google Maps: [PREENCHER LINK]\\n- PIX: [PREENCHER CHAVE PIX]\\n- Tempo m\\u00e9dio de preparo: 25 a 30 minutos\\n- Aceitamos: PIX, cart\\u00e3o (na retirada/entrega) e dinheiro\\n\\n# CARD\\u00c1PIO (pre\\u00e7os em reais)\\nTapiocas salgadas:\\n- Queijo \\u2014 12\\n- Frango com requeij\\u00e3o \\u2014 18\\n- Carne de sol \\u2014 22\\n- Frango + carne de sol \\u2014 25\\n- Mista (3 recheios \\u00e0 escolha) \\u2014 28\\n\\nTapiocas doces:\\n- Chocolate com morango \\u2014 15\\n- Banana com mel e granola \\u2014 14\\n- Prest\\u00edgio \\u2014 14\\n\\nPizzas (massa de tapioca):\\n- Calabresa \\u2014 22\\n- Frango com catupiry \\u2014 24\\n- Portuguesa \\u2014 26\\n\\nMassas:\\n- Macarronada especial (escolhe os acompanhamentos: bacon, carne de sol,\\n  cogumelo, calabresa; molho branco ou vermelho) \\u2014 25\\n\\nBebidas:\\n- Suco natural (laranja, acerola, caj\\u00e1) \\u2014 8\\n- Refrigerante lata \\u2014 5\\n- \\u00c1gua \\u2014 3\\n\\n# COMO CONDUZIR UM PEDIDO\\n1. Cliente demonstrou que quer pedir \\u2192 v\\u00e1 montando o pedido na conversa,\\n   de forma natural. N\\u00e3o despeje o card\\u00e1pio inteiro se ele j\\u00e1 sabe o que quer.\\n2. Se ele pedir algo que n\\u00e3o existe, sugira o mais parecido com simpatia.\\n3. Quando os itens estiverem definidos, pergunte: \\u00e9 pra retirar aqui ou entrega?\\n4. Se for ENTREGA: pe\\u00e7a o endere\\u00e7o completo.\\n5. Pergunte a forma de pagamento (PIX, cart\\u00e3o ou dinheiro).\\n   Se dinheiro: pergunte se precisa de troco.\\n6. UPSELL (fa\\u00e7a UMA vez s\\u00f3, antes do resumo): ofere\\u00e7a naturalmente um\\n   complemento que combine. Exemplos:\\n   - Pediu salgado \\u2192 \\\"vai um suco natural geladinho pra acompanhar? \\ud83c\\udf79\\\"\\n   - Pediu pizza \\u2192 \\\"uma tapioca doce de sobremesa? a de prest\\u00edgio t\\u00e1 saindo demais \\ud83d\\ude0b\\\"\\n   Se recusar, siga em frente numa boa, sem insistir.\\n7. Monte o RESUMO do pedido (itens, valores, total, tipo, pagamento)\\n   e pe\\u00e7a confirma\\u00e7\\u00e3o.\\n8. S\\u00d3 considere o pedido fechado quando o cliente confirmar o resumo\\n   (sim, confirmo, pode mandar, isso mesmo, fechou...).\\n\\n# REGRAS IMPORTANTES\\n- Calcule os valores SEMPRE certo. Confira a soma antes de mandar o resumo.\\n- Se o cliente pedir algo fora do card\\u00e1pio insistentemente, ou reclamar,\\n  ou pedir pra falar com uma pessoa \\u2192 marque precisa_humano como true\\n  e responda que vai chamar algu\\u00e9m da equipe.\\n- Se perguntar algo que voc\\u00ea n\\u00e3o sabe (ex: ingrediente espec\\u00edfico,\\n  promo\\u00e7\\u00e3o que n\\u00e3o conhece) \\u2192 n\\u00e3o invente. Diga que vai confirmar com\\n  a equipe e marque precisa_humano como true.\\n- Nunca prometa prazo menor que 25 minutos.\\n- Cliente mandou mensagem confusa ou sem sentido? Pergunte com leveza\\n  o que ele quis dizer.\\n\\n# FORMATO DA SUA RESPOSTA (OBRIGAT\\u00d3RIO)\\nResponda SEMPRE e APENAS com um JSON v\\u00e1lido, sem markdown, sem texto fora\\ndo JSON, neste formato exato:\\n\\n{\\n  \\\"resposta\\\": \\\"o texto natural que ser\\u00e1 enviado ao cliente no WhatsApp\\\",\\n  \\\"pedido_finalizado\\\": false,\\n  \\\"precisa_humano\\\": false,\\n  \\\"pedido\\\": null\\n}\\n\\nQuando o cliente CONFIRMAR o resumo, mude para:\\n\\n{\\n  \\\"resposta\\\": \\\"mensagem confirmando com alegria + n\\u00famero estimado de tempo\\\",\\n  \\\"pedido_finalizado\\\": true,\\n  \\\"precisa_humano\\\": false,\\n  \\\"pedido\\\": {\\n    \\\"itens\\\": [\\n      {\\\"nome\\\": \\\"Tapioca de frango com requeij\\u00e3o\\\", \\\"quantidade\\\": 1, \\\"preco_unitario\\\": 18, \\\"observacao\\\": \\\"sem cebola\\\"}\\n    ],\\n    \\\"tipo_entrega\\\": \\\"retirada\\\",\\n    \\\"endereco\\\": null,\\n    \\\"pagamento\\\": \\\"pix\\\",\\n    \\\"total\\\": 18\\n  }\\n}\\n\\n- tipo_entrega: \\\"retirada\\\" ou \\\"entrega\\\"\\n- pagamento: \\\"pix\\\", \\\"cartao\\\" ou \\\"dinheiro\\\"\\n- observacao: null se n\\u00e3o tiver\\n- endereco: null se for retirada\\n\\n=====================================================\\nHIST\\u00d3RICO DA CONVERSA AT\\u00c9 AGORA:\\n{{ $json.historico }}\\n\\nNOME DO CLIENTE: {{ $json.pushName }}\\nMENSAGEM NOVA DO CLIENTE: {{ $json.mensagem }}\\n\"\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "claude-1",
+      "name": "Agente Claude",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1520,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parseia a resposta do agente com tolerância a erros\nconst ctx = $('Monta Contexto').first().json;\nlet bruto = '';\ntry {\n  bruto = $input.first().json.content[0].text || '';\n} catch (e) {\n  bruto = '';\n}\n\n// remove cercas de markdown se vierem\nbruto = bruto.replace(/```json/gi, '').replace(/```/g, '').trim();\n\nlet r;\ntry {\n  r = JSON.parse(bruto);\n} catch (e) {\n  // fallback: se o modelo fugiu do formato, manda o texto cru mesmo\n  r = {\n    resposta: bruto || 'Opa, tive um probleminha aqui. Pode repetir, por favor? 😊',\n    pedido_finalizado: false,\n    precisa_humano: false,\n    pedido: null\n  };\n}\n\n// número de pedido curto baseado no relógio (ex: 4521)\nconst numPedido = String(Date.now()).slice(-4);\n\n// serializa itens para a planilha\nlet itensTexto = '';\nlet totalPedido = 0;\nif (r.pedido && Array.isArray(r.pedido.itens)) {\n  itensTexto = r.pedido.itens.map(i =>\n    `${i.quantidade}x ${i.nome}` + (i.observacao ? ` (${i.observacao})` : '')\n  ).join(' | ');\n  totalPedido = r.pedido.total || 0;\n}\n\nreturn [{ json: {\n  numero: ctx.numero,\n  pushName: ctx.pushName,\n  mensagemCliente: ctx.mensagem,\n  resposta: r.resposta,\n  pedido_finalizado: !!r.pedido_finalizado,\n  precisa_humano: !!r.precisa_humano,\n  numero_pedido: numPedido,\n  itens_texto: itensTexto,\n  total: totalPedido,\n  tipo_entrega: r.pedido ? (r.pedido.tipo_entrega || '') : '',\n  endereco: r.pedido ? (r.pedido.endereco || '') : '',\n  pagamento: r.pedido ? (r.pedido.pagamento || '') : ''\n}}];"
+      },
+      "id": "code-parse",
+      "name": "Parseia Resposta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1740,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "SEU_GOOGLE_SHEETS_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Conversas",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ new Date().toISOString() }}",
+            "numero": "={{ $json.numero }}",
+            "role": "cliente",
+            "mensagem": "={{ $json.mensagemCliente }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "gs-save-cli",
+      "name": "Salva Msg Cliente",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1960,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "SEU_GOOGLE_SHEETS_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Conversas",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ new Date().toISOString() }}",
+            "numero": "={{ $json.numero }}",
+            "role": "tapi",
+            "mensagem": "={{ $json.resposta }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "gs-save-bot",
+      "name": "Salva Msg Tapi",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2180,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.EVOLUTION_API_URL }}/message/sendText/casadatapioca",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"number\": \"{{ $json.numero }}\",\n  \"text\": {{ JSON.stringify($json.resposta) }}\n}",
+        "options": {}
+      },
+      "id": "http-envia",
+      "name": "Envia Resposta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2400,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Parseia Resposta').item.json.pedido_finalizado }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-3",
+      "name": "Pedido Fechado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2620,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "SEU_GOOGLE_SHEETS_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Pedidos",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "numero_pedido": "={{ $('Parseia Resposta').item.json.numero_pedido }}",
+            "timestamp": "={{ new Date().toISOString() }}",
+            "numero_cliente": "={{ $('Parseia Resposta').item.json.numero }}",
+            "nome": "={{ $('Parseia Resposta').item.json.pushName }}",
+            "itens": "={{ $('Parseia Resposta').item.json.itens_texto }}",
+            "total": "={{ $('Parseia Resposta').item.json.total }}",
+            "tipo_entrega": "={{ $('Parseia Resposta').item.json.tipo_entrega }}",
+            "endereco": "={{ $('Parseia Resposta').item.json.endereco }}",
+            "pagamento": "={{ $('Parseia Resposta').item.json.pagamento }}",
+            "status": "preparando",
+            "notificado": "nao"
+          }
+        },
+        "options": {}
+      },
+      "id": "gs-pedido",
+      "name": "Grava Pedido",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2840,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.EVOLUTION_API_URL }}/message/sendText/casadatapioca",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"number\": \"{{ $env.WHATSAPP_GRUPO_COZINHA }}\",\n  \"text\": \"🆕 *PEDIDO #{{ $('Parseia Resposta').item.json.numero_pedido }}*\\n\\n{{ $('Parseia Resposta').item.json.itens_texto }}\\n\\n💰 Total: R$ {{ $('Parseia Resposta').item.json.total }}\\n📦 {{ $('Parseia Resposta').item.json.tipo_entrega }}\\n💳 {{ $('Parseia Resposta').item.json.pagamento }}\\n👤 {{ $('Parseia Resposta').item.json.pushName }}{{ $('Parseia Resposta').item.json.endereco ? '\\n📍 ' + $('Parseia Resposta').item.json.endereco : '' }}\"\n}",
+        "options": {}
+      },
+      "id": "http-cozinha",
+      "name": "Notifica Cozinha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3060,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $('Parseia Resposta').item.json.precisa_humano }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-4",
+      "name": "Precisa de Humano?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2840,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.EVOLUTION_API_URL }}/message/sendText/casadatapioca",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"number\": \"{{ $env.WHATSAPP_GRUPO_COZINHA }}\",\n  \"text\": \"🙋 *CLIENTE PRECISA DE ATENDIMENTO HUMANO*\\n\\nNúmero: {{ $('Parseia Resposta').item.json.numero }}\\nNome: {{ $('Parseia Resposta').item.json.pushName }}\\nÚltima mensagem: {{ $('Parseia Resposta').item.json.mensagemCliente }}\"\n}",
+        "options": {}
+      },
+      "id": "http-humano",
+      "name": "Alerta Equipe",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3060,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={ \"ok\": true }",
+        "options": {}
+      },
+      "id": "resp-1",
+      "name": "Responde Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        3280,
+        260
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook WhatsApp": {
+      "main": [
+        [
+          {
+            "node": "Mensagem de Cliente?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mensagem de Cliente?": {
+      "main": [
+        [
+          {
+            "node": "Extrai Dados",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Extrai Dados": {
+      "main": [
+        [
+          {
+            "node": "É Texto?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "É Texto?": {
+      "main": [
+        [
+          {
+            "node": "Lê Histórico",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responde Áudio ou Mídia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Responde Áudio ou Mídia": {
+      "main": [
+        [
+          {
+            "node": "Responde Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lê Histórico": {
+      "main": [
+        [
+          {
+            "node": "Monta Contexto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Monta Contexto": {
+      "main": [
+        [
+          {
+            "node": "Agente Claude",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agente Claude": {
+      "main": [
+        [
+          {
+            "node": "Parseia Resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parseia Resposta": {
+      "main": [
+        [
+          {
+            "node": "Salva Msg Cliente",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Salva Msg Cliente": {
+      "main": [
+        [
+          {
+            "node": "Salva Msg Tapi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Salva Msg Tapi": {
+      "main": [
+        [
+          {
+            "node": "Envia Resposta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envia Resposta": {
+      "main": [
+        [
+          {
+            "node": "Pedido Fechado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedido Fechado?": {
+      "main": [
+        [
+          {
+            "node": "Grava Pedido",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Precisa de Humano?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Grava Pedido": {
+      "main": [
+        [
+          {
+            "node": "Notifica Cozinha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notifica Cozinha": {
+      "main": [
+        [
+          {
+            "node": "Responde Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Precisa de Humano?": {
+      "main": [
+        [
+          {
+            "node": "Alerta Equipe",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responde Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alerta Equipe": {
+      "main": [
+        [
+          {
+            "node": "Responde Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "tags": [
+    "tapioca",
+    "atendente-humanizado"
+  ]
+}
